@@ -1,0 +1,8 @@
+digraph G { rankdir=LR; nodesep=0.25; ranksep=0.32; node [fontname="Liberation Serif", fontsize=11, style="rounded,filled", shape=box, fillcolor="#F3EADF", color="#8B5A2B"]; edge [fontname="Liberation Serif", fontsize=9, color="#555555"];
+in [label="Student input\nskills, role,\nhours, weeks", fillcolor="#FEF3C7", color="#B45309"];
+p1 [label="P1\nSkill\nNormaliser"]; r1 [label="Retrieve\ntop-3 roles", fillcolor="#DCFCE7", color="#15803D"]; p2 [label="P2\nRole\nRequirements"];
+p3 [label="P3\nGap\nAnalyser"]; rd [label="Readiness\n(code)", fillcolor="#FEE2E2", color="#B91C1C"]; r2 [label="Retrieve\nresources", fillcolor="#DCFCE7", color="#15803D"]; p4 [label="P4\nPlan\nBuilder"];
+ck [label="Plan\nchecker\n(code)", fillcolor="#FEE2E2", color="#B91C1C"]; p5 [label="P5 Plan Fixer\n(only if a rule\nis broken)"]; out [label="Gaps, readiness,\nweek plan,\nchecks", fillcolor="#FEF3C7", color="#B45309"];
+s1 [label="stop: ask for\nreal skills", fillcolor="#F3F4F6", color="#6B7280", fontsize=9]; s2 [label="stop: suggest\n3 roles", fillcolor="#F3F4F6", color="#6B7280", fontsize=9];
+in -> p1 -> r1 -> p2 -> p3 -> rd -> r2 -> p4 -> ck -> out; ck -> p5 [label="broken rule", style=dashed]; p5 -> out [style=dashed];
+p1 -> s1 [style=dotted, label="junk"]; p2 -> s2 [style=dotted, label="vague"]; {rank=same; p1; s1} {rank=same; p2; s2} {rank=same; ck; p5} }
