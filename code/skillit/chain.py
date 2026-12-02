@@ -4,7 +4,9 @@ v1  = one baseline prompt (Milestone 1), plain text output
 v2  = 4-step prompt chain, JSON asked in text, no grounding, default temperature
 v3  = 4-step chain: role + rules + 1 example per prompt, JSON mode, temperature 0.2,
       retrieval of role profiles (P2) and free resources (P4), early stop on invalid input / unknown role
-v4  = FINAL: as v3, but P3 writes out the readiness working (one row per must-have skill) before the score
+v4  = as v3, but P3 writes out the readiness working (one row per must-have skill) before the score (Milestone 2 final)
+v5  = FINAL (Milestone 3): readiness computed in code (P3 no longer does arithmetic); P4 must keep strict rank order;
+      a code checker validates every plan and, only if it finds a broken rule, P5 Plan Fixer repairs it once
 """
 from __future__ import annotations
 
@@ -21,6 +23,7 @@ STEP_NAMES = {
     "P2": "Role Requirements",
     "P3": "Gap Analyser",
     "P4": "Plan Builder",
+    "P5": "Plan Fixer",
 }
 
 
@@ -64,6 +67,70 @@ def week_hours(week: dict) -> float:
         if isinstance(t, dict):
             total += float(t.get("hours", 0) or 0)
     return round(total, 2)
+
+
+def readiness(profile_skills: list[dict], must_have: list[dict]) -> int | None:
+    """Readiness = round(100 x (weights of met must-haves + half weight of partly met) / total must-have weight)."""
+    levels = {s.get("name", ""): kb.level_index(s.get("level")) for s in profile_skills if isinstance(s, dict)}
+    total = sum(float(r.get("weight", 0) or 0) for r in must_have)
+    if not total:
+        return None
+    got = 0.0
+    for r in must_have:
+        need = kb.level_index(r.get("required_level"))
+        have = max([levels.get(n, 0) for n in [r.get("skill")] + list(r.get("alternatives", []) or [])] + [0])
+        if have >= need:
+            got += float(r.get("weight", 0))
+        elif have > 0:
+            got += float(r.get("weight", 0)) / 2
+    return round(100 * got / total)
+
+
+def _norm_skill(text: str) -> str:
+    return re.sub(r"[^a-z0-9+#]", "", (text or "").lower())
+
+
+def _covered(skill: str, weeks: list[dict]) -> bool:
+    s = _norm_skill(skill)
+    return any(s in _norm_skill(" ".join(w.get("focus_skills", []) or [])) for w in weeks)
+
+
+def rank_violations(gaps: list[dict], plan: dict) -> list[str]:
+    """A higher-ranked gap is left out while a lower-ranked gap is planned."""
+    weeks = (plan or {}).get("weeks") or []
+    if not weeks:
+        return []
+    ranked = sorted([g for g in gaps if isinstance(g, dict)], key=lambda g: g.get("rank", 99))
+    planned = [g for g in ranked if _covered(g.get("skill"), weeks)]
+    out = []
+    for g in ranked:
+        if not _covered(g.get("skill"), weeks):
+            lower = [p for p in planned if p.get("rank", 99) > g.get("rank", 99)]
+            if lower:
+                out.append(f"Gap '{g.get('skill')}' (rank {g.get('rank')}) is not planned, but lower-ranked "
+                           f"'{lower[0].get('skill')}' (rank {lower[0].get('rank')}) is.")
+    return out
+
+
+def check_plan(plan: dict, gaps: list[dict], allowed_ids: set, weekly_hours: float, num_weeks: int) -> list[str]:
+    """Code checker used by v5 before showing a plan. Returns a list of broken rules (empty = OK)."""
+    problems = []
+    weeks = (plan or {}).get("weeks") or []
+    if len(weeks) != num_weeks:
+        problems.append(f"The plan has {len(weeks)} weeks but must have exactly {num_weeks}.")
+    for w in weeks:
+        h = week_hours(w)
+        if h > weekly_hours + 1e-9:
+            problems.append(f"Week {w.get('week')} adds up to {h} hours, over the {weekly_hours}-hour limit.")
+        if abs(float(w.get("total_hours", 0) or 0) - h) > 0.01:
+            problems.append(f"Week {w.get('week')} says total_hours {w.get('total_hours')} but its items and tasks add up to {h}.")
+        if not w.get("practice_tasks"):
+            problems.append(f"Week {w.get('week')} has no practice task.")
+        for it in w.get("items", []) or []:
+            if it.get("resource_id") not in allowed_ids:
+                problems.append(f"Week {w.get('week')} uses resource_id {it.get('resource_id')} which is not in AVAILABLE RESOURCES.")
+    problems += rank_violations(gaps, plan)
+    return problems
 
 
 # ---------------------------------------------------------------- v1
@@ -153,6 +220,9 @@ def run_v3(inputs: dict, client: GeminiClient, on_step=None, version: str = "v3"
     if not s3["json_ok"]:
         return _fail(out, "P3 output was not valid JSON")
     p3 = s3["parsed"]
+    if version == "v5":  # Milestone 3: the score is computed in code, not by the model
+        p3["readiness_score"] = readiness(p1["skills"], p2.get("must_have", []))
+        p3["readiness_source"] = "code"
     gaps = p3.get("gaps", [])
     if not gaps:
         out["status"] = "no_gaps"
@@ -173,6 +243,20 @@ def run_v3(inputs: dict, client: GeminiClient, on_step=None, version: str = "v3"
     if not s4["json_ok"]:
         return _fail(out, "P4 output was not valid JSON")
     p4 = s4["parsed"]
+    if version == "v5" and p4.get("status") != "insufficient_time":
+        allowed = {r["id"] for r in resources}
+        problems = check_plan(p4, gaps, allowed, float(inputs["weekly_hours"]), int(inputs["num_weeks"]))
+        out["checker_before_fix"] = problems
+        if problems:
+            s5 = _call(client, version, "P5", {"problems": "\n".join(f"- {p}" for p in problems),
+                                               "weekly_hours": inputs["weekly_hours"], "num_weeks": inputs["num_weeks"],
+                                               "gaps": json.dumps(gaps, indent=1),
+                                               "resources": json.dumps(res_for_prompt, indent=1),
+                                               "plan": json.dumps(p4, indent=1)})
+            add(s5)
+            if s5["json_ok"] and isinstance(s5["parsed"], dict) and s5["parsed"].get("weeks"):
+                p4 = s5["parsed"]
+            out["checker_after_fix"] = check_plan(p4, gaps, allowed, float(inputs["weekly_hours"]), int(inputs["num_weeks"]))
     if p4.get("status") == "insufficient_time":
         out["status"] = "insufficient_time"
         out["message"] = p4.get("notes") or p4.get("message", "")

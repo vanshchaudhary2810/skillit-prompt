@@ -42,7 +42,7 @@ for _k, _v in {"skills": "", "role": "", "hours": 6, "weeks": 4}.items():
 # ---------------------------------------------------------------- sidebar
 with st.sidebar:
     st.header("Settings")
-    VERSIONS = {"Final chain (v4)": "v4", "Chain v3 (before readiness fix)": "v3",
+    VERSIONS = {"Final chain (v5)": "v5", "Chain v4 (Milestone 2 final)": "v4", "Chain v3 (before readiness fix)": "v3",
                 "Chain without grounding (v2)": "v2", "Baseline single prompt (v1)": "v1"}
     version_label = st.radio("Prompt version", list(VERSIONS),
                              help="Switch to v1 to see the Milestone 1 baseline prompt for comparison.")
@@ -122,7 +122,7 @@ if result:
         final = result["final"]
         gaps_obj = final["gaps"] if isinstance(final["gaps"], dict) else {"gaps": final["gaps"]}
         k1, k2, k3, k4 = st.columns(4)
-        if v in ("v3", "v4"):
+        if v in ("v3", "v4", "v5"):
             k1.metric("Matched role", final["requirements"].get("matched_role", "-"))
             k2.metric("Readiness score", f"{gaps_obj.get('readiness_score', '-')}/100")
         k3.metric("Skill gaps", len(gaps_obj.get("gaps", [])))
@@ -138,9 +138,9 @@ if result:
         if plan.get("weeks"):
             st.subheader("Week-wise learning plan")
             for w in plan["weeks"]:
-                hrs = chain.week_hours(w) if v in ("v3", "v4") else w.get("total_hours")
+                hrs = chain.week_hours(w) if v in ("v3", "v4", "v5") else w.get("total_hours")
                 with st.expander(f"Week {w.get('week')} — {', '.join(w.get('focus_skills', []))} ({hrs} h)", expanded=True):
-                    if v in ("v3", "v4"):
+                    if v in ("v3", "v4", "v5"):
                         for it in w.get("items", []):
                             r = kb.resource_by_id(it.get("resource_id")) or {}
                             link = f"[{r.get('title', it.get('resource_id'))}]({r['url']})" if r.get("url") else r.get("title", it.get("resource_id"))
@@ -165,8 +165,12 @@ if result:
             "All resources from the curated free list": (m.get("resources_grounded") == m.get("resources_total")) if m.get("resources_total") else None,
             "No skill the student already has listed as a gap": not m.get("false_gaps"),
         }
-        if v in ("v3", "v4"):
+        if v in ("v3", "v4", "v5"):
             checks["Readiness score follows the rule"] = m.get("readiness_ok")
+            checks["Gaps planned in rank order"] = m.get("rank_order_ok")
+        if v == "v5" and result.get("checker_before_fix"):
+            st.info("The code checker found problems in the first plan and P5 Plan Fixer repaired it: "
+                    + " ".join(result["checker_before_fix"][:3]))
         for label, ok in checks.items():
             st.write(("✅ " if ok else "❌ " if ok is False else "➖ ") + label)
         st.download_button("Download plan (JSON)", json.dumps(final, indent=2), file_name="skill-it-plan.json")

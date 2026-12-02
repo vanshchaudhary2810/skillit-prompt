@@ -16,7 +16,7 @@ Skill-it takes three things:
 
 It returns a **ranked list of skill gaps**, a **readiness score** and a **week-by-week plan**. Every week stays within the hour limit and uses free resources from a curated list, with a practice task each week.
 
-The prompt workflow is the core of the project. **Four prompts run in a chain:**
+The prompt workflow is the core of the project. **Four prompts run in a chain, plus a fixer prompt that runs only when the code checker finds a broken rule:**
 
 | Step | Prompt | Input → Output |
 |---|---|---|
@@ -24,6 +24,7 @@ The prompt workflow is the core of the project. **Four prompts run in a chain:**
 | P2 | Role Requirements (grounded) | typed role + 3 retrieved role profiles → must-have / good-to-have skills (JSON) |
 | P3 | Gap Analyser | P1 + P2 → ranked gaps, estimated hours, readiness score (JSON) |
 | P4 | Plan Builder (grounded) | gaps + hours + retrieved free resources → week-wise plan (JSON) |
+| P5 | Plan Fixer (only if needed) | plan + list of broken rules from the code checker → corrected plan (JSON) |
 
 Rule-based checks in code (`code/skillit/validate.py`) then verify:
 
@@ -43,7 +44,8 @@ prompts/
   v1/      baseline single prompt (Milestone 1)
   v2/      first 4-step chain (JSON in text, no grounding)
   v3/      chain with rules, examples, JSON mode and grounding
-  final/   final prompts (v4) P1-P4: v3 + readiness working in P3 (the app reads these files)
+  v4/      Milestone 2 final: v3 + readiness working in P3
+  final/   final prompts (v5) P1-P5: readiness in code, strict rank order, P5 Plan Fixer (the app reads these files)
 code/
   app.py               Streamlit prototype
   run_experiments.py   runs v1/v2/v3/v4 on all test inputs and scores them

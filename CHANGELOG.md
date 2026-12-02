@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-03: Milestone 3 (v5)
+- **Readiness computed in code.** P3 no longer does any arithmetic; `chain.readiness()` calculates the score from P1 + P2. In v4 the model was still off in T02 (65 vs 58).
+- **Strict rank order in P4.** New rule: a gap may only be deferred if every lower-ranked gap is deferred too. v4 skipped a higher-ranked gap in 5 of 10 plans (e.g. T01 deferred Statistics, rank 3, but planned Power BI, rank 4).
+- **Code checker + P5 Plan Fixer.** Every plan is checked in code (weeks, hour limit, totals, practice tasks, resource IDs, rank order). Only if a rule is broken, the new P5 prompt gets the list of problems and returns a corrected plan (one retry).
+- The validator now also checks rank order, so older versions are re-scored with this stricter check.
+- Added `code/score_m3.py`: baseline (v1) vs final (v5), scored out of 10 per test input on 3 criteria.
+- Added 6 **held-out test inputs** (`test-data/holdout/`), written after v5 was finished and never used to tune the prompts: Hinglish input, a role not in the knowledge base, a misspelt role, 1 hour a week, contradictory skill levels, an already-qualified student.
+
 ## 2026-11-22: Milestone 2
 - Turned the single baseline prompt into a **4-step prompt chain** (P1 Skill Normaliser, P2 Role Requirements, P3 Gap Analyser, P4 Plan Builder).
 - **v2** prompts: role prompt + JSON format asked in text, default temperature, no grounding.

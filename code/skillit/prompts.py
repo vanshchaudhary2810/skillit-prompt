@@ -15,9 +15,11 @@ SETTINGS = {
     "v2": {"temperature": None, "json_mode": False},
     "v3": {"temperature": 0.2, "json_mode": True},
     "v4": {"temperature": 0.2, "json_mode": True},
+    "v5": {"temperature": 0.2, "json_mode": True},
 }
-VERSION_DIRS = {"v1": "v1", "v2": "v2", "v3": "v3", "v4": "final"}
-FINAL_VERSION = "v4"
+VERSION_DIRS = {"v1": "v1", "v2": "v2", "v3": "v3", "v4": "v4", "v5": "final"}
+FINAL_VERSION = "v5"
+CHAIN_VERSIONS = ("v3", "v4", "v5")
 
 
 def load_prompt(version: str, name: str) -> dict:

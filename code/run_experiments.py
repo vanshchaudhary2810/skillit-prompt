@@ -35,15 +35,20 @@ def jaccard(a: set, b: set) -> float:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--versions", default="v1,v2,v3,v4")
+    ap.add_argument("--versions", default="v1,v2,v3,v4,v5")
     ap.add_argument("--tests", default="all")
     ap.add_argument("--model", default=None)
     ap.add_argument("--interval", type=float, default=6.0, help="seconds between API calls (free tier ~10/min)")
-    ap.add_argument("--repeats", type=int, default=3, help="extra runs of T01 for the consistency check (v2, v3, v4)")
+    ap.add_argument("--repeats", type=int, default=3, help="extra runs of T01 for the consistency check (v2, v3, v4, v5)")
     ap.add_argument("--force", action="store_true", help="re-run even if an output file already exists")
+    ap.add_argument("--inputs", default=str(TD / "test_inputs.json"), help="test input file")
+    ap.add_argument("--outdir", default=str(TD), help="where outputs/ and results files are written")
     args = ap.parse_args()
+    OUT = Path(args.outdir)
+    OUT.mkdir(parents=True, exist_ok=True)
 
-    tests = json.loads((TD / "test_inputs.json").read_text(encoding="utf-8"))["tests"]
+    all_tests = json.loads(Path(args.inputs).read_text(encoding="utf-8"))["tests"]
+    tests = all_tests
     if args.tests != "all":
         wanted = set(args.tests.split(","))
         tests = [t for t in tests if t["id"] in wanted]
@@ -52,9 +57,9 @@ def main():
 
     rows = []
     for v in versions:
-        (TD / "outputs" / v).mkdir(parents=True, exist_ok=True)
+        (OUT / "outputs" / v).mkdir(parents=True, exist_ok=True)
         for t in tests:
-            path = TD / "outputs" / v / f"{t['id']}.json"
+            path = OUT / "outputs" / v / f"{t['id']}.json"
             if path.exists() and not args.force:
                 result = json.loads(path.read_text(encoding="utf-8"))
                 print(f"[{v} {t['id']}] cached")
@@ -80,16 +85,16 @@ def main():
 
     # consistency check: same input several times, compare the gap lists
     consistency = {}
-    t01 = next((t for t in json.loads((TD / "test_inputs.json").read_text())["tests"] if t["id"] == "T01"), None)
-    for v in [x for x in versions if x in ("v2", "v3", "v4")]:
+    t01 = next((t for t in all_tests if t["id"] == "T01"), None)
+    for v in [x for x in versions if x in ("v2", "v3", "v4", "v5")]:
         if not args.repeats or t01 is None:
             break
         runs = []
-        base = TD / "outputs" / v / "T01.json"
+        base = OUT / "outputs" / v / "T01.json"
         if base.exists():
             runs.append(json.loads(base.read_text()))
         for i in range(1, args.repeats):
-            p = TD / "outputs" / v / f"T01_repeat{i}.json"
+            p = OUT / "outputs" / v / f"T01_repeat{i}.json"
             if p.exists() and not args.force:
                 runs.append(json.loads(p.read_text()))
                 continue
@@ -126,15 +131,18 @@ def main():
             "runs_with_false_gaps": sum(1 for m in ms if m.get("false_gaps")),
             "edge_invalid_passed": sum(r["pass"] for r in vr if r["type"] != "Normal"),
             "edge_invalid_total": sum(1 for r in vr if r["type"] != "Normal"),
-            "readiness_rule_ok": sum(1 for m in ms if m.get("readiness_ok")) if v in ("v3", "v4") else None,
+            "readiness_rule_ok": sum(1 for m in ms if m.get("readiness_ok")) if v in ("v3", "v4", "v5") else None,
+            "plans_rank_order_ok": sum(1 for m in plan_ms if m.get("rank_order_ok")) if v in ("v3", "v4", "v5") else None,
+            "fixer_used": sum(1 for m in ms if m.get("fixer_used")) if v == "v5" else None,
+            "fixer_fixed_all": sum(1 for m in ms if m.get("fixer_used") and m.get("problems_after_fix") == 0) if v == "v5" else None,
             "consistency_T01": consistency.get(v),
             "model": ", ".join(sorted({r["model"] for r in vr if r["model"]})),
         }
 
-    (TD / "results.json").write_text(json.dumps({"generated": datetime.now().isoformat(timespec="seconds"),
+    (OUT / "results.json").write_text(json.dumps({"generated": datetime.now().isoformat(timespec="seconds"),
                                                  "summary": summary, "rows": rows}, indent=2, ensure_ascii=False),
                                      encoding="utf-8")
-    with open(TD / "results.csv", "w", newline="", encoding="utf-8") as f:
+    with open(OUT / "results.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["version", "test", "type", "input", "expected", "actual", "pass", "reasons"])
         for r in rows:
@@ -144,11 +152,11 @@ def main():
              "| Metric | " + " | ".join(versions) + " |", "|---|" + "---|" * len(versions)]
     for key in ["tests", "passed", "json_valid_runs", "json_strict_runs", "plans_made", "plans_within_hours",
                 "resources_total", "resources_from_curated_list", "runs_with_false_gaps", "edge_invalid_passed",
-                "readiness_rule_ok", "model"]:
+                "readiness_rule_ok", "plans_rank_order_ok", "fixer_used", "fixer_fixed_all", "model"]:
         lines.append(f"| {key} | " + " | ".join(str(summary[v].get(key)) for v in versions) + " |")
     for v, c in consistency.items():
         lines.append(f"\nConsistency {v} (T01 x{c['runs']}): mean Jaccard of gap lists = {c['mean_jaccard']}")
-    (TD / "summary.md").write_text("\n".join(lines), encoding="utf-8")
+    (OUT / "summary.md").write_text("\n".join(lines), encoding="utf-8")
     print("\n".join(lines))
     print(f"\nTotal API calls this session: {client.calls}. Model: {client.model}")
 

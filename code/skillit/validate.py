@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 
 from . import kb
-from .chain import week_hours
+from .chain import rank_violations, week_hours
 
 URL_RE = re.compile(r"https?://[^\s)\]>\"'*,]+")
 
@@ -106,7 +106,7 @@ def metrics(result: dict) -> dict:
 
     if weeks:
         m["weeks_ok"] = len(weeks) == n_weeks
-        if v in ("v3", "v4"):
+        if v in ("v3", "v4", "v5"):
             hrs = [week_hours(w) for w in weeks]
             m["total_mismatch"] = sum(1 for w, h in zip(weeks, hrs) if abs(float(w.get("total_hours", 0) or 0) - h) > 0.01)
             allowed = set(result.get("retrieval", {}).get("resource_ids", []))
@@ -128,8 +128,15 @@ def metrics(result: dict) -> dict:
         m["hours_ok"] = all(h is not None and h <= budget + 1e-9 for h in hrs)
         m["max_week_hours"] = max([h for h in hrs if h is not None], default=None)
         m["deferred_gaps"] = plan.get("deferred_gaps", [])
+        if v in ("v3", "v4", "v5"):
+            m["rank_violations"] = rank_violations(gaps, plan)
+            m["rank_order_ok"] = not m["rank_violations"]
+        if v == "v5":
+            m["fixer_used"] = bool(result.get("checker_before_fix"))
+            m["problems_before_fix"] = len(result.get("checker_before_fix") or [])
+            m["problems_after_fix"] = len(result.get("checker_after_fix") or []) if m["fixer_used"] else 0
 
-    if v in ("v3", "v4") and final.get("requirements"):
+    if v in ("v3", "v4", "v5") and final.get("requirements"):
         expected = _readiness(student, final["requirements"].get("must_have", []))
         got = gaps_obj.get("readiness_score") if isinstance(gaps_obj, dict) else None
         m["readiness_expected"], m["readiness_model"] = expected, got
@@ -179,6 +186,8 @@ def evaluate_test(test: dict, result: dict, m: dict) -> tuple[bool, list[str]]:
                 reasons.append("wrong number of weeks")
             if not m.get("hours_ok"):
                 reasons.append(f"week over {test['input']['weekly_hours']} h limit ({m.get('max_week_hours')} h)")
+            if m.get("rank_order_ok") is False:
+                reasons.append("rank order broken: " + m["rank_violations"][0])
             if m.get("resources_total", 0) and m.get("resources_grounded", 0) < m.get("resources_total", 0):
                 reasons.append(f"{m['resources_total'] - m['resources_grounded']} resource(s) not from the curated list")
         if m.get("false_gaps"):
@@ -198,18 +207,18 @@ def evaluate_test(test: dict, result: dict, m: dict) -> tuple[bool, list[str]]:
                 reasons.append(f"{len(mh)} must-have gaps (expected <= {exp['max_must_have_gaps']})")
         if exp.get("deferred_nonempty") and not m.get("deferred_gaps"):
             reasons.append("no deferred gaps although time is too short")
-        if v in ("v3", "v4") and m.get("readiness_ok") is False:
+        if v in ("v3", "v4", "v5") and m.get("readiness_ok") is False:
             reasons.append(f"readiness {m.get('readiness_model')} vs rule {m.get('readiness_expected')}")
     if exp.get("p1_maps"):
         names = set(_student_levels(result).keys())
         for raw, canon in exp["p1_maps"].items():
             if canon not in names:
                 reasons.append(f"'{raw}' not mapped to {canon}")
-    if exp.get("matched_role_in") and v in ("v3", "v4"):
+    if exp.get("matched_role_in") and v in ("v3", "v4", "v5"):
         got = (result.get("final", {}).get("requirements") or {}).get("matched_role", "")
         if got not in exp["matched_role_in"]:
             reasons.append(f"matched role '{got}'")
-    if want_status == "unknown_role" and v in ("v3", "v4") and not result.get("suggested_roles"):
+    if want_status == "unknown_role" and v in ("v3", "v4", "v5") and not result.get("suggested_roles"):
         reasons.append("no role suggestions")
     return (len(reasons) == 0), reasons
 
@@ -218,7 +227,7 @@ def short_actual(result: dict, m: dict) -> str:
     v = result["version"]
     if result.get("status") == "error":
         return f"Error: {result.get('error')}"
-    if v in ("v3", "v4") and result.get("status") in ("invalid_input", "unknown_role", "insufficient_time"):
+    if v in ("v3", "v4", "v5") and result.get("status") in ("invalid_input", "unknown_role", "insufficient_time"):
         extra = ""
         if result.get("suggested_roles"):
             extra = "; suggests " + ", ".join(result["suggested_roles"][:3])
@@ -234,6 +243,6 @@ def short_actual(result: dict, m: dict) -> str:
         parts.append(f"{m.get('resources_grounded', 0)}/{m.get('resources_total', 0)} resources curated")
     if m.get("deferred_gaps"):
         parts.append(f"deferred: {', '.join(m['deferred_gaps'][:3])}")
-    if v in ("v3", "v4") and m.get("readiness_model") is not None:
+    if v in ("v3", "v4", "v5") and m.get("readiness_model") is not None:
         parts.append(f"readiness {m['readiness_model']}")
     return "; ".join(parts) or result.get("status", "")

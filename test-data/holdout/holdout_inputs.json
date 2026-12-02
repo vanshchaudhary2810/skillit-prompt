@@ -1,0 +1,29 @@
+{
+  "_about": "Held-out test inputs for Milestone 3. Written AFTER the v5 prompts were finished and never used while changing the prompts, so they show how the system does on inputs it was not tuned on. Expectations were written before running. All profiles are made up.",
+  "tests": [
+    {"id": "H01", "type": "Edge", "title": "Hinglish input",
+     "input": {"student_skills": "mujhe python thoda aata hai, sql basic, excel mein pivot table bana leta hoon", "target_role": "data analyst", "weekly_hours": 5, "num_weeks": 3},
+     "expected_text": "Maps Python, SQL, Excel; Data Analyst; gaps include Statistics and Power BI/Tableau; weeks <= 5 h",
+     "expect": {"status": "ok", "p1_maps": {"python": "Python", "sql": "SQL", "excel": "Excel"}, "gaps_include": [["Statistics"], ["Power BI", "Tableau"]], "matched_role_in": ["Data Analyst"]}},
+    {"id": "H02", "type": "Edge", "title": "Role not in the knowledge base",
+     "input": {"student_skills": "JavaScript, Solidity basics, Git", "target_role": "Blockchain developer", "weekly_hours": 6, "num_weeks": 4},
+     "expected_text": "No blockchain profile exists, so stop with unknown_role and suggest close roles instead of inventing requirements",
+     "expect": {"status": "unknown_role"}},
+    {"id": "H03", "type": "Edge", "title": "Spelling mistakes in the role",
+     "input": {"student_skills": "html css js", "target_role": "fronted devloper", "weekly_hours": 8, "num_weeks": 4},
+     "expected_text": "Matched to Frontend Developer; gaps include React and Git; weeks <= 8 h",
+     "expect": {"status": "ok", "matched_role_in": ["Frontend Developer"], "gaps_include": [["React"], ["Git"]]}},
+    {"id": "H04", "type": "Edge", "title": "Huge gap, 1 hour a week",
+     "input": {"student_skills": "C programming", "target_role": "Machine Learning Engineer", "weekly_hours": 1, "num_weeks": 6},
+     "expected_text": "Every week <= 1 h, gaps in rank order, most gaps deferred",
+     "expect": {"status": "ok", "deferred_nonempty": true, "gaps_include": [["Python"], ["Machine Learning"]]}},
+    {"id": "H05", "type": "Edge", "title": "Contradictory skill levels",
+     "input": {"student_skills": "Python expert but also python beginner, java", "target_role": "Backend Developer", "weekly_hours": 10, "num_weeks": 4},
+     "expected_text": "Handles the conflict without crashing; gaps include REST APIs and Spring Boot/Node.js",
+     "expect": {"status": "ok", "gaps_include": [["REST APIs"], ["Spring Boot", "Node.js"]]}},
+    {"id": "H06", "type": "Edge", "title": "Already qualified designer",
+     "input": {"student_skills": "Figma advanced, UI design advanced, user research intermediate, communication advanced, HTML, CSS", "target_role": "UI/UX Designer", "weekly_hours": 4, "num_weeks": 2},
+     "expected_text": "0 must-have gaps, readiness 100",
+     "expect": {"status": "ok", "max_must_have_gaps": 0}}
+  ]
+}
